@@ -18,6 +18,10 @@
 
 ## 快速开始
 
+固件每天北京时间 17:00 定时构建，使用 `crysister/rtl9617c-immortalwrt` 的 `master` 分支和 `all` 机型配置。Fork 后需要在仓库的 Actions 页面启用工作流。
+
+接 USB 5G 通信壳时，固件带 RNDIS、CDC-ECM、CDC-NCM 和 Huawei CDC-NCM 驱动。设备通过 USB 网卡模式出现后，可在 LuCI「网络 → 接口」里绑定该 USB 网卡，按壳子的工作模式配置接口。
+
 ### 平时编固件
 
 1. 打开仓库的 **Actions** 页面，左侧选 **RTL9617C OpenWrt Builder**

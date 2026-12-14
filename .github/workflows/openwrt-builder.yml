@@ -11,6 +11,9 @@ name: RTL9617C OpenWrt Builder
 
 on:
   repository_dispatch:
+  schedule:
+    # 09:00 UTC = 北京时间每天 17:00
+    - cron: '0 9 * * *'
   workflow_dispatch:
     inputs:
       source:
@@ -100,9 +103,7 @@ on:
 env:
   BUILD_ROOT: /workdir
   # 默认走 lyq1996/rtl9617c-openwrt；crysister 为 ImmortalWrt 树；fork 指你自己的镜像
-  SOURCE: ${{ github.event.inputs.source || 'lyq1996/rtl9617c-openwrt' }}
-  REPO_URL: ${{ github.event.inputs.source == 'fork' && 'https://github.com/jsntit/rtl9617c-openwrt' || (github.event.inputs.source == 'crysister/rtl9617c-immortalwrt' && 'https://github.com/crysister/rtl9617c-immortalwrt' || 'https://github.com/lyq1996/rtl9617c-openwrt') }}
-  REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || (github.event.inputs.source == 'crysister/rtl9617c-immortalwrt' && 'master' || 'refactor') }}
+  SOURCE: ${{ github.event.inputs.source || (github.event_name == 'schedule' && 'crysister/rtl9617c-immortalwrt' || 'lyq1996/rtl9617c-openwrt') }}
 
   FEEDS_CONF: ''
   CONFIG_FILE: .config
@@ -111,7 +112,7 @@ env:
 
   SOC: ${{ github.event.inputs.soc || 'rtl9617c' }}
   # 机型：下拉选择优先，profile_custom 填了则覆盖（用于 all 之外的临时机型）
-  PROFILE: ${{ github.event.inputs.profile_custom || github.event.inputs.profile || 'youhua_pt1500_h10_2p5g' }}
+  PROFILE: ${{ github.event.inputs.profile_custom || github.event.inputs.profile || (github.event_name == 'schedule' && 'all' || 'youhua_pt1500_h10_2p5g') }}
   CONFIG_NAME: ${{ github.event.inputs.config_file || 'auto' }}
 
   UPLOAD_BIN_DIR: false
@@ -140,7 +141,20 @@ jobs:
       uses: actions/checkout@main
 
     - name: 环境自检
+      env:
+        INPUT_BRANCH: ${{ github.event.inputs.branch || 'auto' }}
       run: |
+        case "$SOURCE" in
+          fork) REPO_URL=https://github.com/jsntit/rtl9617c-openwrt; REPO_BRANCH=refactor ;;
+          crysister/rtl9617c-immortalwrt) REPO_URL=https://github.com/crysister/rtl9617c-immortalwrt; REPO_BRANCH=master ;;
+          lyq1996/rtl9617c-openwrt) REPO_URL=https://github.com/lyq1996/rtl9617c-openwrt; REPO_BRANCH=refactor ;;
+          *) echo "::error::未知源码: $SOURCE"; exit 1 ;;
+        esac
+        if [ "$INPUT_BRANCH" != auto ]; then
+          REPO_BRANCH=$INPUT_BRANCH
+        fi
+        printf 'REPO_URL=%s\nREPO_BRANCH=%s\n' "$REPO_URL" "$REPO_BRANCH" >> "$GITHUB_ENV"
+
         echo "=========================================="
         echo "RTL9617C OpenWrt 构建参数"
         echo "=========================================="
@@ -210,6 +224,7 @@ jobs:
         if [ -x feeds/rtl9617c/apply-luci-patches.sh ]; then
           ./feeds/rtl9617c/apply-luci-patches.sh || true
         fi
+        bash "$GITHUB_WORKSPACE/.github/scripts/import-extra-packages.sh"
 
     - name: Install feeds
       run: |

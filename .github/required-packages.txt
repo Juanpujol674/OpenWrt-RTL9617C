@@ -96,6 +96,9 @@ kmod-usb-net
 kmod-usb-net-rndis
 kmod-usb-net-cdc-ncm
 kmod-usb-net-cdc-eem
+kmod-usb-net-cdc-ether
+kmod-usb-net-huawei-cdc-ncm
+usbutils
 iptables-nft
 ip6tables-nft
 iptables-mod-conntrack-extra
@@ -184,3 +187,17 @@ rtl9617c-iptv-msd
 # 状态页温度挂件（rtl9617c_toys feed）
 # ---------------------------------------------------------------
 luci-app-rtl9617c-status-temp
+
+# LuCI 扩展和 Nikki 的 Mihomo 内核
+luci-app-autoreboot
+luci-app-mini-diskmanager
+luci-app-natmapt
+luci-app-nikki
+luci-app-package-manager
+luci-app-partexp
+luci-app-router-tool
+luci-app-tailscale
+luci-app-vantage
+luci-app-wolultra
+luci-theme-vantage
+mihomo-meta
