@@ -234,6 +234,9 @@ jobs:
           ./scripts/feeds install -a -f -p rtl9617c
         fi
 
+        # Keep only the pinned custom UIs if a feed also installed a symlink.
+        find package/feeds -type l \( -name luci-app-tailscale -o -name luci-app-wolultra \) -delete
+
     - name: Load custom configuration
       run: |
         # 配置加载优先级：
@@ -255,12 +258,15 @@ jobs:
           cp "$CFG" openwrt/.config
           echo "✅ 已加载配置: $CFG"
         elif [ -e "$CONFIG_FILE" ] && [ "$(wc -l < "$CONFIG_FILE")" -gt 5 ]; then
+          CFG="$CONFIG_FILE"
           cp "$CONFIG_FILE" openwrt/.config
           echo "✅ 已加载配置: $CONFIG_FILE（configs/ 下没有 ${CFG}）"
         else
           echo "::error::找不到任何可用的配置（configs/${PROFILE}.config、configs/${SOC}.config、.config 都不存在）"
           exit 1
         fi
+
+        echo "BUILD_CONFIG=$CFG" >> "$GITHUB_ENV"
 
         # release.config：ponwrt 官方发布版的额外包（BBR / cake / tproxy / wireguard 等）
         # 以追加方式合并，已存在的同名符号以先出现的为准，所以放最后只补缺失项
@@ -366,6 +372,8 @@ jobs:
           fi
         } >> .config
 
+        python3 "$GITHUB_WORKSPACE/.github/scripts/firmware.py" configure
+
         # 写前自检：这些符号在 .config 里必须各有且只有 1 处。
         # 重复会让 kconfig 按「最后一个生效」，含义完全不可控。
         echo "--- 追加后符号唯一性检查 ---"
@@ -457,14 +465,6 @@ jobs:
     # 清单**按分支维护**，在 .github/required-packages.txt：
     #   每行一个包名；`!name` 表示必须**不**启用；# 开头为注释。
     #
-    # 为什么不在 workflow 里硬编码：本文件三分支共用，但插件组合不同
-    #   main          → 只有 luci-app-airoha-npu
-    #   for-zhangbin  → frpc / zerotier / homeproxy / gecoosac
-    #   for-maym      → homeproxy / tailscale(whzhni1) / curl
-    # 硬编码只能对某一个分支成立。2026-11-09 的 run 42582299806 就是惨案：
-    # for-zhangbin 被要求提供它根本没有的 luci-app-tailscale / curl / libcurl，
-    # 6 分钟就死在 defconfig 之后。
-    # =========================================================
     - name: 校验关键包
       run: |
         LIST="${{ github.workspace }}/.github/required-packages.txt"
@@ -515,6 +515,7 @@ jobs:
         if [ -n "$BAD" ]; then
           exit 1
         fi
+        python3 "$GITHUB_WORKSPACE/.github/scripts/firmware.py" check
         echo "✅ 关键包校验通过:$OK"
 
     # =========================================================
@@ -754,12 +755,21 @@ jobs:
         #   → 这一步把它删残 → sing-box 1.14.3 编译失败。
         find dl -maxdepth 1 -type f -size -1024c -printf '%s\t%p\n' -exec rm -f {} + || true
 
+    - name: 下载并验证 Zashboard
+      working-directory: openwrt
+      run: |
+        curl -fLsS --retry 4 --retry-all-errors --max-time 180 \
+          https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip -o "$RUNNER_TEMP/dist.zip"
+        python3 "$GITHUB_WORKSPACE/.github/scripts/firmware.py" dashboard "$RUNNER_TEMP/dist.zip"
+
     - name: Compile the firmware
       id: compile
       run: |
         cd openwrt
         echo "$(nproc) thread compile"
         make -j$(nproc) || make -j1 || make -j1 V=s
+        python3 "$GITHUB_WORKSPACE/.github/scripts/firmware.py" report > "$GITHUB_WORKSPACE/release.txt"
+        cat "$GITHUB_WORKSPACE/release.txt" >> "$GITHUB_STEP_SUMMARY"
         echo "status=success" >> "$GITHUB_OUTPUT"
         # 只认「设备选择」行：CONFIG_TARGET_DEVICE_<conf>_DEVICE_<profile>=y
         # 旧写法 '^CONFIG_TARGET.*DEVICE.*=y' 会把 CONFIG_TARGET_PER_DEVICE_ROOTFS=y 也匹配进来，
@@ -835,14 +845,6 @@ jobs:
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
       run: |
         echo "release_tag=rtl9617c-$(date +"%Y.%m.%d-%H%M")" >> "$GITHUB_OUTPUT"
-        {
-          echo "RTL9617C OpenWrt ${SOC} / ${PROFILE}"
-          echo ""
-          echo "- 源码: ${SOURCE}@${REPO_BRANCH}"
-          echo "- SoC: \`${SOC}\`"
-          echo "- 机型: \`${PROFILE}\`"
-          echo "- 构建: $(date +'%Y-%m-%d %H:%M:%S %Z')"
-        } > release.txt
         echo "status=success" >> "$GITHUB_OUTPUT"
 
     - name: Upload firmware to release

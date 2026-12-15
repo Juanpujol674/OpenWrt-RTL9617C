@@ -5,7 +5,7 @@
 #   !name               → 必须**不**启用（防撞车）
 #   # 开头 / 空行        → 忽略
 #
-# RTL9617C 全套原生 PON/PE/QoS-v2 + frpc + zerotier + homeproxy + gecoosac(集客AC)
+# RTL9617C 全套原生 PON/PE/QoS-v2 + frpc + zerotier + gecoosac(集客AC)
 
 # ---------------------------------------------------------------
 # RTL9617C 原生 PON / PE 协处理器 / QoS-v2 硬件流控与 DPI
@@ -24,7 +24,8 @@ luci-app-frpc
 frpc
 luci-app-zerotier
 zerotier
-luci-app-homeproxy
+!luci-app-homeproxy
+!luci-app-squishybird
 sing-box-tiny
 
 # 集客 AC：两个目录必须同时在（luci 界面的 LUCI_DEPENDS 依赖 gecoosac
@@ -41,8 +42,9 @@ kmod-nft-tproxy
 kmod-wireguard
 kmod-tcp-bbr
 
-# 防撞车：不启用 tailscale、完整版 sing-box、Airoha 平台包及与 qos-v2 互斥的 qos v1
-!tailscale
+# 防撞车：不启用完整版 sing-box、Airoha 平台包及与 qos-v2 互斥的 qos v1
+tailscale
+etherwake
 !luci-app-tailscale-community
 !sing-box
 !luci-app-airoha-npu
@@ -72,7 +74,6 @@ dnsmasq
 ip-full
 luci-i18n-frpc-zh-cn
 luci-i18n-zerotier-zh-cn
-luci-i18n-homeproxy-zh-cn
 luci-app-upnp
 luci-i18n-upnp-zh-cn
 kmod-nft-bridge
@@ -92,13 +93,6 @@ kmod-sched-connmark
 kmod-sched-ctinfo
 kmod-nf-conntrack-netlink
 kmod-inet-diag
-kmod-usb-net
-kmod-usb-net-rndis
-kmod-usb-net-cdc-ncm
-kmod-usb-net-cdc-eem
-kmod-usb-net-cdc-ether
-kmod-usb-net-huawei-cdc-ncm
-usbutils
 iptables-nft
 ip6tables-nft
 iptables-mod-conntrack-extra
@@ -169,11 +163,6 @@ pkg-installer
 luci-app-pkg-installer
 
 # ---------------------------------------------------------------
-# Squishy Bird 小游戏（dhxdltx/luci-app-squishybird，src-link feed: squishybird）
-# ---------------------------------------------------------------
-luci-app-squishybird
-
-# ---------------------------------------------------------------
 # IPTV v2 融合套件（rtl9617c feed: luci-app-rtl9617c-iptv-v2）
 # 注：WITH_RTP2HTTPD 依赖 rtp2httpd 只存在于 immortalwrt/packages，
 #     默认源码 lyq1996 的官方 feed 没有，故显式关闭，只校验主包与两个子包。
@@ -190,7 +179,6 @@ luci-app-rtl9617c-status-temp
 
 # LuCI 扩展和 Nikki 的 Mihomo 内核
 luci-app-autoreboot
-luci-app-mini-diskmanager
 luci-app-natmapt
 luci-app-nikki
 luci-app-package-manager

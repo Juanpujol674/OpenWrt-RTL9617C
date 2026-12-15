@@ -12,7 +12,7 @@ import_packages() {
     name=${spec##*:}
     name=${name##*/}
     existing=$(find package feeds -path "*/$name/Makefile" -print -quit)
-    if [ -n "$existing" ]; then
+    if [[ -n "$existing" && "$name" != luci-app-tailscale && "$name" != luci-app-wolultra ]]; then
       printf 'Using existing %s from %s\n' "$name" "$existing"
       continue
     fi
@@ -48,6 +48,9 @@ import_packages muink/luci-app-natmapt 67962116a234e6f712a710cadbbe6ca6ca69b878 
 import_packages nikkinikki-org/OpenWrt-nikki 2f47af550bc2562f103b4966f494e456b0e0b931 luci-app-nikki nikki mihomo-meta
 import_packages sirpdboy/luci-app-partexp ef79d6b8c7f1e4d476be55dabb4c34d5b7f334c5 luci-app-partexp
 import_packages VIKINGYFY/immortalwrt 8dbd0acc93f316f4604ad6bccd612514fd8ec389 package/emortal/luci-app-router-tool
-import_packages whzhni1/luci-app-tailscale 1274256218dd1b638a183a0e5b2bef5df17eb8d2 luci-app-tailscale
+import_packages asvow/luci-app-tailscale 534eb3f3acba24dac4e6fee9fa33049b004ef121 .:luci-app-tailscale
 import_packages anothaDev/luci-theme-vantage 75d5e5673f93d4c85e694b9e79fd60fdf5cbd814 luci-app-vantage luci-theme-vantage
 import_packages VIKINGYFY/packages f6b1005336b1d1bcc461044fa754604c28151d18 luci-app-wolultra
+
+# asvow provides both files. Keep the daemon, CLI and state directory in tailscale.
+sed -i -E '\#/etc/(init[.]d|config)/tailscale$#d' feeds/packages/net/tailscale/Makefile
