@@ -17,6 +17,14 @@
 
 set -euo pipefail
 
+# Rust 1.96.1 的 CI LLVM 预编译包已返回 404，沿用 OpenWrt 上游的源码构建方式。
+RUST_MK="feeds/packages/lang/rust/Makefile"
+if [ -f "$RUST_MK" ] && grep -qxF 'PKG_VERSION:=1.96.1' "$RUST_MK" &&
+   grep -qF -- '--set=llvm.download-ci-llvm=true' "$RUST_MK"; then
+  sed -i 's/--set=llvm[.]download-ci-llvm=true/--set=llvm.download-ci-llvm=false/g' "$RUST_MK"
+  echo "Rust 1.96.1: 从源码构建 LLVM"
+fi
+
 echo "=========================================="
 echo "默认值定制：时区 (diy-part2.sh)"
 echo "=========================================="
