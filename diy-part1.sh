@@ -9,7 +9,6 @@
 #     - RTL9617C 全套原生 PON / PE / QoS-v2 / FXS / WFO（来自 feeds/rtl9617c）
 #     - luci-app-frpc + frpc（官方 luci / packages feed）
 #     - luci-app-zerotier（官方 OpenWrt luci 缺此包，从 immortalwrt/luci 稀疏拉取）+ zerotier（官方 packages feed）
-#     - luci-app-homeproxy（官方 OpenWrt luci 缺此包，从 immortalwrt/homeproxy 拉取）+ sing-box（官方 packages feed）
 #     - gecoosac + luci-app-gecoosac（laipeng668/luci-app-gecoosac）
 #
 
@@ -124,35 +123,9 @@ if ! grep -q 'src-git ipk_installer ' feeds.conf.default; then
 fi
 
 # ---------------------------------------------------------
-# Squishy Bird 游戏 feed（dhxdltx/luci-app-squishybird）
-# 顶层不是标准 feed 布局（仓库根有 tools/，包在 luci-app-squishybird/ 子目录），
-# 所以用 src-link。★ 必须指向仓库根，不能直接指向包目录：
-#   scripts/feeds 的 scan.mk 用 sed 's#/Makefile:.*##' 剥离包名，
-#   若 Makefile 直接位于 feed 根下，剥离后残留 "Makefile:..." 畸形串，
-#   导致 feeds/squishybird.index 生成失败（index missing），包不会被 install。
-#   Makefile 放在子目录（feeds/squishybird/luci-app-squishybird/Makefile）才能正确索引。
-# feed 名只能用 \w，下划线避免 scripts/feeds 解析 feeds.conf.default 报语法错。
-# ---------------------------------------------------------
-SQUISHY_FEED="${GITHUB_WORKSPACE:-$PWD}/squishybird-feed"
-if ! clone https://github.com/dhxdltx/luci-app-squishybird.git "$SQUISHY_FEED" main; then
-  echo "::error::luci-app-squishybird 源码拉取失败"
-  exit 1
-fi
-if [ -f "$SQUISHY_FEED/luci-app-squishybird/Makefile" ]; then
-  if ! grep -q 'src-link squishybird ' feeds.conf.default; then
-    echo "src-link squishybird $SQUISHY_FEED" >> feeds.conf.default
-    echo "✅ 已追加 Squishy Bird feed: squishybird"
-  fi
-else
-  echo "::error::$SQUISHY_FEED/luci-app-squishybird/Makefile 不存在"
-  exit 1
-fi
-
-# ---------------------------------------------------------
 # 插件开关
 # ---------------------------------------------------------
 ADD_GECOOSAC=true       # gecoosac + luci-app-gecoosac：集客 AC 控制器（JS 增强版）
-ADD_HOMEPROXY=true      # luci-app-homeproxy（若上游 feeds 已用 immortalwrt/luci 则自动跳过防撞车）
 ADD_ZEROTIER_LUCI=true  # luci-app-zerotier（若上游 feeds 已用 immortalwrt/luci 则自动跳过防撞车）
 
 ADD_PASSWALL2=false     # luci-app-passwall2
@@ -163,28 +136,7 @@ ADD_LUCKY=false         # luci-app-lucky（DDNS + socat）
 USES_IMMORTAL_LUCI=false
 if [ -f feeds.conf.default ] && grep -qi 'immortalwrt/luci' feeds.conf.default; then
   USES_IMMORTAL_LUCI=true
-  echo "ℹ️ 检测到上游 feeds 使用 immortalwrt/luci（自带 homeproxy / zerotier LuCI）"
-fi
-
-# ---------------------------------------------------------
-# homeproxy（immortalwrt/homeproxy：UI + 守护进程，依赖 +sing-box）
-# Makefile 原生使用 include $(TOPDIR)/feeds/luci/luci.mk，可直接放 package/custom
-# ---------------------------------------------------------
-if [ "$ADD_HOMEPROXY" = "true" ]; then
-  if [ "$USES_IMMORTAL_LUCI" = "true" ]; then
-    echo "⏭️ 跳过 clone homeproxy（immortalwrt/luci feed 已自带，避免重名包冲突）"
-  else
-    if ! clone https://github.com/immortalwrt/homeproxy "$PKG_DIR/luci-app-homeproxy" master; then
-      echo "::error::luci-app-homeproxy 拉取失败，后续 defconfig 会静默剔除该包"
-      exit 1
-    fi
-    if [ ! -f "$PKG_DIR/luci-app-homeproxy/Makefile" ]; then
-      echo "::error::$PKG_DIR/luci-app-homeproxy/Makefile 不存在，包无法被索引"
-      exit 1
-    fi
-    rm -rf "$PKG_DIR/luci-app-homeproxy/.git"
-    echo "✅ 已就绪: luci-app-homeproxy"
-  fi
+  echo "ℹ️ 检测到上游 feeds 使用 immortalwrt/luci（自带 zerotier LuCI）"
 fi
 
 # ---------------------------------------------------------
@@ -301,10 +253,6 @@ if [ "$ADD_GECOOSAC" = "true" ]; then
 fi
 
 if [ "$USES_IMMORTAL_LUCI" != "true" ]; then
-  if [ "$ADD_HOMEPROXY" = "true" ] && [ ! -f "$PKG_DIR/luci-app-homeproxy/Makefile" ]; then
-    echo "::error::luci-app-homeproxy 未拉到"
-    exit 1
-  fi
   if [ "$ADD_ZEROTIER_LUCI" = "true" ] && [ ! -f "$PKG_DIR/luci-app-zerotier/Makefile" ]; then
     echo "::error::luci-app-zerotier 未拉到"
     exit 1
