@@ -34,7 +34,7 @@ def configure():
     # Build modules once. Only the named devices request installation in rootfs.
     keys = {"CONFIG_PACKAGE_" + p for p in USB_PACKAGES}
     lines = [s for s in CONFIG.read_text().splitlines()
-             if re.split(r"[ =]", s.removeprefix("# "), 1)[0] not in keys
+             if re.split(r"[ =]", s.removeprefix("# "), maxsplit=1)[0] not in keys
              and not s.startswith(PREFIX)]
     if usb:
         lines.extend(k + "=m" for k in sorted(keys))
@@ -91,7 +91,8 @@ def report():
         menu = root / "usr/share/luci/menu.d"
         for app in ("wolultra", "tailscale"):
             require((menu / f"luci-app-{app}.json").is_file(), f"{root}: missing {app} menu")
-        for f in ("etc/config/wolultra", "etc/init.d/tailscale", "usr/sbin/tailscaled", UI / "index.html"):
+        for f in ("etc/config/wolultra", "etc/config/tailscale", "etc/init.d/tailscale",
+                  "usr/sbin/tailscaled", UI / "index.html"):
             require((root / f).is_file(), f"{root}: missing {f}")
         disks.add((menu / f"{DISK}.json").is_file())
     require(disks == {b.startswith(USB) for b in boards}, "Unexpected disk manager coverage")
@@ -117,7 +118,9 @@ def report():
     lan = re.search(r'lan\)\s+ipad=\$\{ipaddr:-"?([0-9.]+)', read(root / "bin/config_generate"))
     password = "无（请首次登录后设置）" if read(root / "etc/shadow").startswith("root::") else "请查阅所选源码的默认设置"
     wifi = [b for b in boards if b.startswith(("youhua_pt1570_", "tianyi_"))]
-    wireless = read(root / "lib/wifi/mac80211.uc")
+    # In an all-profile build the first root may be an Ethernet-only model.
+    wireless = next((read(r / "lib/wifi/mac80211.uc") for r in roots
+                     if (r / "lib/wifi/mac80211.uc").is_file()), "")
     ssid = re.search(r'\.ssid=.*?\|\|\s*"([^"]+)"', wireless)
     name = (ssid[1] + "（默认值）" if ssid else "由设备初始化配置决定") if wifi else "不适用"
     key = "以设备初始化配置为准" if wifi else "不适用"

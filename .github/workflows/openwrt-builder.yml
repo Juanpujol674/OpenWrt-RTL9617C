@@ -768,7 +768,8 @@ jobs:
         cd openwrt
         echo "$(nproc) thread compile"
         make -j$(nproc) || make -j1 || make -j1 V=s
-        python3 "$GITHUB_WORKSPACE/.github/scripts/firmware.py" report > "$GITHUB_WORKSPACE/release.txt"
+        set -o pipefail
+        python3 "$GITHUB_WORKSPACE/.github/scripts/firmware.py" report | tee "$GITHUB_WORKSPACE/release.txt"
         cat "$GITHUB_WORKSPACE/release.txt" >> "$GITHUB_STEP_SUMMARY"
         echo "status=success" >> "$GITHUB_OUTPUT"
         # 只认「设备选择」行：CONFIG_TARGET_DEVICE_<conf>_DEVICE_<profile>=y
