@@ -1,0 +1,11 @@
+{
+  "tyvoice": {
+    "description": "Configure the single-line FXS SIP service",
+    "read": {
+      "uci": [ "tyvoice" ],
+      "ubus": { "file": [ "read" ] },
+      "file": { "/var/run/tyvoice.state": [ "read" ] }
+    },
+    "write": { "uci": [ "tyvoice" ] }
+  }
+}

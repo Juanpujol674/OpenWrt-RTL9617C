@@ -46,6 +46,7 @@ on:
           - youhua_pt1500_h10_2p5g
           - youhua_pt1500_h01_2p5g
           - youhua_pt1570_h10_cu_2p5g
+          - youhua_pt1570_h10_ct_2p5g
           - tianyi_tyfza1_2p5g
           - tianyi_tyfca1_2p5g
           - youhua_pt1570_r10_4ge
@@ -167,7 +168,7 @@ jobs:
         echo "=========================================="
         # 机型必须属于所选 SoC，否则后面 defconfig 会静默剔除 TARGET_DEVICE
         case "${SOC}" in
-          rtl9617c) ALLOWED="youhua_pt1500_h10_2p5g youhua_pt1500_h01_2p5g youhua_pt1570_h10_cu_2p5g tianyi_tyfza1_2p5g tianyi_tyfca1_2p5g youhua_pt1570_r10_4ge tianyi_tyfza1_4ge tianyi_tyfza1_2p5g_asic tianyi_tyfza1_4ge_asic all" ;;
+          rtl9617c) ALLOWED="youhua_pt1500_h10_2p5g youhua_pt1500_h01_2p5g youhua_pt1570_h10_cu_2p5g youhua_pt1570_h10_ct_2p5g tianyi_tyfza1_2p5g tianyi_tyfca1_2p5g youhua_pt1570_r10_4ge tianyi_tyfza1_4ge tianyi_tyfza1_2p5g_asic tianyi_tyfza1_4ge_asic all" ;;
           *) echo "::error::未知 SoC: ${SOC}（只支持 rtl9617c）"; exit 1 ;;
         esac
         ok=0
