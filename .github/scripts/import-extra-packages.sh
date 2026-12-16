@@ -5,6 +5,17 @@ set -euo pipefail
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+# Resolve pinned modules before OpenWrt scans packages. Build offline afterwards.
+mkdir -p package/custom
+cp -R "$GITHUB_WORKSPACE/package/rtl9617c-fxs-sip" package/custom/
+(
+  cd package/custom/rtl9617c-fxs-sip/src
+  export GOWORK=off GOTOOLCHAIN=auto CGO_ENABLED=0
+  go mod vendor
+  go mod verify
+  go test -mod=vendor -timeout 30s ./...
+)
+
 import_packages() {
   local repository=$1 revision=$2 spec path name source= destination existing
   shift 2

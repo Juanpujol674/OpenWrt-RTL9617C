@@ -26,6 +26,17 @@ PT1570 和 TYFZA1 系列按机型加入磁盘管理器及 USB 通信壳驱动。
 
 接 USB 5G 通信壳时，固件带 RNDIS、CDC-ECM、CDC-NCM 和 Huawei CDC-NCM 驱动。设备通过 USB 网卡模式出现后，可在 LuCI「网络 → 接口」里绑定该 USB 网卡，按壳子的工作模式配置接口。
 
+### RJ11 SIP（实验，默认关闭）
+
+按上游机型的 `RTL9617C_FXS_PACKAGES` 分配 `rtl9617c-fxs-sip`，单机型和 `all` 构建采用相同规则。目前包括 PT1500-H10、PT1570-H10-CU、PT1570-H10-CT 及四款 TYFZA1。PT1500-H01、PT1570-R10 和 TYFCA1 不加入。现有 H.248 功能保留。
+
+1. 在 Actions 选择包含此改动的分支和对应机型。编译阶段根据 `go.mod`、`go.sum` 准备依赖并运行模拟测试，OpenWrt 包在本地依赖目录中交叉编译。
+2. 仅适用于深圳电信 IMS 的指定线路。要求 `pon0`、语音 VLAN 46、DHCP、运营商 DNS、UDP 5060，鉴权标识为固话国际号码加 `@gd.ctcims.cn`。请核对自己的线路，其他地区及其他运营商未适配。服务使用独立网络命名空间，已有 `pon0.46` 时拒绝启动。
+3. 首次使用先设置光猫管理密码，使用可信的管理连接，停用占用该口的 H.248 或其他服务。保持挂机，打开 **网络 → RJ11 SIP**，勾选启用，输入含 0755 区号的号码和八位鉴权密码，保存并应用。只在本地设备输入，勿提交到源码、Actions 参数或问题报告。配置和备份中会含明文凭据。
+4. 页面显示已注册后，先测未接来电取消、再次来电接听，再手动拨号并按 `#`。要停用请取消勾选并应用。拨号可能计费，注册可能替换原终端，请保留其他紧急呼叫途径。
+
+只处理 `/dev/fxs0`，支持 G.711 A 律与 μ 律。网络中断时尝试重新取址与注册，身份校验失败后请检查配置。原型已在 TYFZA1 4GE ASIC 验证来电、去电和双向通话，其他机型以及固件内的自启、续租、断线恢复仍需实机验证。
+
 ### 平时编固件
 
 1. 打开仓库的 **Actions** 页面，左侧选 **RTL9617C OpenWrt Builder**
@@ -58,7 +69,8 @@ PT1570 和 TYFZA1 系列按机型加入磁盘管理器及 USB 通信壳驱动。
 |---|---|---|
 | `youhua_pt1500_h10_2p5g` | 友华 Youhua PT1500-H10 (2.5G) | 10G PON + 2.5G 口 + **原生 ARM64 FXS 电话口**（自动并入 `kmod-rtl9617c-fxs`、`rtl9617c-fxs-tools`、`luci-app-rtl9617c-fxs` 及中文包） |
 | `youhua_pt1500_h01_2p5g` | 友华 Youhua PT1500-H01 (2.5G) | 10G PON + 2.5G 口，无电话口精简版 |
-| `youhua_pt1570_h10_cu_2p5g` | 友华 Youhua PT1570-H10-CU (2.5G) | 10G PON + 2.5G 口 + **Wi-Fi 6 WFO 硬件加速**（自动并入 `wpad-mbedtls`、`kmod-rtw89-8852ce`、`kmod-rtw89-8192xbe`、`kmod-rtl9617c-wfo`） |
+| `youhua_pt1570_h10_cu_2p5g` | 友华 Youhua PT1570-H10-CU (2.5G) | FXS 电话口 + 10G PON + 2.5G 口 + **Wi-Fi 6 WFO 硬件加速**（自动并入 `wpad-mbedtls`、`kmod-rtw89-8852ce`、`kmod-rtw89-8192xbe`、`kmod-rtl9617c-wfo`） |
+| `youhua_pt1570_h10_ct_2p5g` | 友华 Youhua PT1570-H10-CT (2.5G) | Wi-Fi 6 WFO + FXS 电话口 |
 | `tianyi_tyfza1_2p5g` | 天邑 Tianyi TYFZA1 (2.5G) | 10G PON + 2.5G 口 + **Wi-Fi 6 WFO 硬件加速** + **原生 ARM64 FXS 电话口与 H.248 语音网关**（通用配置启用 `kmod-rtl9617c-fxs`、`rtl9617c-fxs-tools`、`luci-app-rtl9617c-fxs`、`rtl9617c-fxs-h248` 及中文包；与复古 56k 拨号包互斥） |
 | `tianyi_tyfca1_2p5g` | 天邑 Tianyi TYFCA1 (2.5G) | 2026-12 新增机型，RTL9607DM GPON ONT + 2.5G 口 + Wi-Fi 6；SPI-NAND 仅 IO0/IO1 接线、PON 激光使能走 switch GPIO 139 |
 | `youhua_pt1570_r10_4ge` | 友华 Youhua PT1570-R10 (4GE) | 10G PON + 4 个千兆网口 + **Wi-Fi 6 WFO 硬件加速**，无电话口 |
@@ -67,7 +79,7 @@ PT1570 和 TYFZA1 系列按机型加入磁盘管理器及 USB 通信壳驱动。
 | `tianyi_tyfza1_4ge_asic` | 天邑 Tianyi TYFZA1 (4GE ASIC) | 4GE ASIC / UMM1001M 版 TYFZA1，Wi-Fi 6 WFO + FXS/H.248 |
 | `all` | 以上全部机型 | 一次编译所选源码支持的全部 RTL9617C 机型 |
 
-> 注：2026-12 上游两边机型表已对齐，以上 9 款在 `lyq1996/rtl9617c-openwrt` 与 `crysister/rtl9617c-immortalwrt` 均有定义，不再区分源码限制。`fork` 源码不做机型限制，请自行确认设备表。
+> 注：2026-12 上游两边机型表已对齐，以上 10 款在 `lyq1996/rtl9617c-openwrt` 与 `crysister/rtl9617c-immortalwrt` 均有定义，不再区分源码限制。`fork` 源码不做机型限制，请自行确认设备表。
 
 ---
 
