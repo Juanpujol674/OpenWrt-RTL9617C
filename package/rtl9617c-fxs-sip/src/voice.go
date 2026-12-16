@@ -4,31 +4,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/emiago/diago"
-	"github.com/emiago/diago/media"
-	"github.com/emiago/sipgo"
-	"github.com/emiago/sipgo/sip"
-	"github.com/zaf/g711"
 	"io"
 	"log/slog"
 	"net"
 	"os"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
-)
 
-const domain = "gd.ctcims.cn"
+	"github.com/emiago/diago"
+	"github.com/emiago/sipgo"
+	"github.com/emiago/sipgo/sip"
+	"github.com/zaf/g711"
+)
 
 type account struct{ Number, Auth, Password string }
 
-func (a account) valid() bool {
-	return regexp.MustCompile(`^\+?\d{7,17}$`).MatchString(a.Number) && regexp.MustCompile(`^[+0-9a-zA-Z._-]{3,64}(@gd\.ctcims\.cn)?$`).MatchString(a.Auth) && len(a.Password) > 0 && len(a.Password) < 256 && !strings.ContainsAny(a.Password, "\r\n\x00")
-}
-
 type gateway struct {
+	profile    profile
+	peers      []string
 	acc        account
 	proxy      string
 	ua         *sipgo.UserAgent
@@ -63,22 +59,13 @@ func setState(msg string) {
 	}
 }
 
-func lineAccount(number, password string) (account, error) {
-	if !regexp.MustCompile("^0755[0-9]{8}$").MatchString(number) ||
-		!regexp.MustCompile("^[0-9]{8}$").MatchString(password) {
-		return account{}, errors.New("INVALID_FIELDS")
-	}
-	n := "+86" + number[1:]
-	return account{Number: n, Auth: n + "@" + domain, Password: password}, nil
-}
-
-func newGateway(ctx context.Context, a account, ip string, port int, proxy string, incoming diago.ServeDialogFunc) (*gateway, error) {
-	u, err := sipgo.NewUA(sipgo.WithUserAgent(a.Number), sipgo.WithUserAgentHostname(domain))
+func newGateway(ctx context.Context, p profile, a account, ip string, port int, proxy string, peers []string, incoming diago.ServeDialogFunc) (*gateway, error) {
+	u, err := sipgo.NewUA(sipgo.WithUserAgent(a.Number), sipgo.WithUserAgentHostname(p.Domain))
 	if err != nil {
 		return nil, err
 	}
-	g := &gateway{acc: a, proxy: proxy, ua: u}
-	g.dg = diago.NewDiago(u, diago.WithTransport(diago.Transport{Transport: "udp", BindHost: ip, BindPort: port}), diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{media.CodecAudioAlaw, media.CodecAudioUlaw}}))
+	g := &gateway{profile: p, peers: peers, acc: a, proxy: proxy, ua: u}
+	g.dg = diago.NewDiago(u, diago.WithTransport(diago.Transport{Transport: "udp", BindHost: ip, BindPort: port}), diago.WithMediaConfig(diago.MediaConfig{Codecs: p.codecs()}))
 	if err = g.dg.ServeBackground(ctx, incoming); err != nil {
 		u.Close()
 		return nil, err
@@ -86,12 +73,18 @@ func newGateway(ctx context.Context, a account, ip string, port int, proxy strin
 	return g, nil
 }
 func (g *gateway) register(ctx context.Context) error {
-	tx, err := g.dg.RegisterTransaction(ctx, sip.Uri{Scheme: "sip", Host: domain, User: g.acc.Number}, diago.RegisterOptions{
-		Username: g.acc.Auth, Password: g.acc.Password, ProxyHost: g.proxy, Expiry: 3600 * time.Second})
+	registrar := sip.Uri{Scheme: "sip", Host: g.profile.Registrar, User: g.acc.Number}
+	if g.profile.RegPort != 5060 {
+		registrar.Port = g.profile.RegPort
+	}
+	tx, err := g.dg.RegisterTransaction(ctx, registrar, diago.RegisterOptions{
+		Username: g.acc.Auth, Password: g.acc.Password, ProxyHost: g.proxy, Expiry: g.profile.expiry()})
 	if err != nil {
 		return err
 	}
-	tx.Origin.AppendHeader(sip.NewHeader("User-Agent", "TYVoice/0.1"))
+	// Registrar request URI and subscriber address-of-record may differ.
+	tx.Origin.AppendHeader(&sip.ToHeader{Address: sip.Uri{Scheme: "sip", Host: g.profile.Domain, User: g.acc.Number}})
+	tx.Origin.AppendHeader(sip.NewHeader("User-Agent", "TYVoice/0.2"))
 	tx.Origin.AppendHeader(sip.NewHeader("Allow", "INVITE, ACK, CANCEL, BYE, OPTIONS"))
 	g.tx = tx
 	c, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -159,7 +152,7 @@ func (g *gateway) unregister() {
 }
 func (g *gateway) allowed(d *diago.DialogServerSession) bool {
 	from, _, err := net.SplitHostPort(d.InviteRequest.Source())
-	if err != nil || !(from == "116.31.226.17" || from == "116.31.226.1") {
+	if err != nil || !slices.Contains(g.peers, from) {
 		return false
 	}
 	req := d.InviteRequest
@@ -174,13 +167,13 @@ func (g *gateway) allowed(d *diago.DialogServerSession) bool {
 	return false
 }
 func (g *gateway) dial(ctx context.Context, digits string) (*diago.DialogClientSession, *diago.DialogMedia, error) {
-	d, err := g.dg.NewDialog(sip.Uri{Scheme: "sip", Host: domain, User: digits}, diago.NewDialogOptions{Transport: "udp"})
+	d, err := g.dg.NewDialog(sip.Uri{Scheme: "sip", Host: g.profile.Domain, User: digits}, diago.NewDialogOptions{Transport: "udp"})
 	if err != nil {
 		return nil, nil, err
 	}
 	d.InviteRequest.SetDestination(g.proxy)
 	opts := diago.InviteClientOptions{Username: g.acc.Auth, Password: g.acc.Password, OnResponse: func(r *sip.Response) error { status(fmt.Sprintf("CALL_RESPONSE_%d", r.StatusCode)); return nil }}
-	opts.WithCaller("", g.acc.Number, domain)
+	opts.WithCaller("", g.acc.Number, g.profile.Domain)
 	m, err := d.Invite(ctx, opts)
 	if err == nil {
 		err = d.Ack(ctx)

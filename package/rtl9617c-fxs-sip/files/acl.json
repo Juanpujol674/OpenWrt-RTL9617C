@@ -6,6 +6,6 @@
       "ubus": { "file": [ "read" ] },
       "file": { "/var/run/tyvoice.state": [ "read" ] }
     },
-    "write": { "uci": [ "tyvoice" ] }
+    "write": { "uci": [ "tyvoice" ], "ubus": { "tyvoice": [ "prepare" ] } }
   }
 }

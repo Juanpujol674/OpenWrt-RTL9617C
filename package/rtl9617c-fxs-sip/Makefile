@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rtl9617c-fxs-sip
-PKG_VERSION:=0.1.0
+PKG_VERSION:=0.2.0
 PKG_RELEASE:=1
 PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
@@ -13,13 +13,13 @@ include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 define Package/rtl9617c-fxs-sip
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=Experimental single-line SIP client for RTL9617C FXS (Shenzhen)
-  DEPENDS:=@TARGET_rtl9617c @aarch64 +kmod-rtl9617c-fxs +ip-full +nftables-json +coreutils-timeout
+  TITLE:=Experimental single-line SIP client for RTL9617C FXS
+  DEPENDS:=@TARGET_rtl9617c @aarch64 +kmod-rtl9617c-fxs +ip-full +nftables-json +coreutils-timeout +kmod-macvlan +rpcd
 endef
 
 define Package/rtl9617c-fxs-sip/description
-  Single-line RJ11 SIP gateway for the RTL9617C FXS interface on Shenzhen
-  Telecom VLAN 46. Requires network namespaces. Includes LuCI and procd. Disabled by default.
+  Single-line RJ11 SIP gateway for the RTL9617C FXS interface. Shenzhen Telecom
+  preset and custom SIP/UDP profiles. Requires network namespaces. Includes LuCI and procd. Disabled by default.
 endef
 
 define Package/rtl9617c-fxs-sip/conffiles
@@ -53,6 +53,9 @@ define Package/rtl9617c-fxs-sip/install
 	$(INSTALL_DATA) ./files/menu.json $(1)/usr/share/luci/menu.d/tyvoice.json
 	$(INSTALL_DATA) ./files/acl.json $(1)/usr/share/rpcd/acl.d/tyvoice.json
 	$(INSTALL_DATA) ./files/tyvoice.js $(1)/www/luci-static/resources/view/tyvoice.js
+	$(INSTALL_DIR) $(1)/usr/libexec/rpcd $(1)/etc/uci-defaults
+	$(LN) ../tyvoice/tyvoice $(1)/usr/libexec/rpcd/tyvoice
+	$(INSTALL_BIN) ./files/99-tyvoice-migrate $(1)/etc/uci-defaults/99-tyvoice-migrate
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(LN) ../libexec/tyvoice/run.sh $(1)/usr/bin/tyvoice-test
 endef
