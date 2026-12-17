@@ -117,7 +117,7 @@ def report():
             require((root / f).is_file(), f"{root}: missing {f}")
         installed = (root / "usr/libexec/tyvoice/tyvoice").is_file()
         sip.add(installed)
-        for f in ("etc/config/tyvoice", "usr/libexec/rpcd/tyvoice", "etc/init.d/tyvoice", "usr/libexec/tyvoice/run.sh",
+        for f in ("etc/config/tyvoice", "usr/libexec/rpcd/tyvoice", "etc/init.d/tyvoice", "etc/init.d/tyvoice-bootfix", "usr/libexec/tyvoice/run.sh",
                   "usr/libexec/tyvoice/dhcp.sh", "usr/share/luci/menu.d/tyvoice.json",
                   "usr/share/rpcd/acl.d/tyvoice.json", "www/luci-static/resources/view/tyvoice.js"):
             require((root / f).is_file() == installed, f"{root}: incomplete SIP package ({f})")

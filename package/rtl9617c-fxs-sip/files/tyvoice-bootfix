@@ -1,0 +1,58 @@
+#!/bin/sh /etc/rc.common
+# TYVoice PEF31001 cold-boot workaround, revision 1.
+# This is a boot-only action. Never generate a ringing pulse.
+START=99
+
+voice_enabled() {
+	[ "$(uci -q get tyvoice.main.enabled)" = 1 ] &&
+	[ "$(uci -q get rtl9617c_h248.main.enabled)" != 1 ]
+}
+
+idle_pef() {
+	local stats key
+	[ "$(cat /var/run/tyvoice.state 2>/dev/null)" = REGISTERED ] || return 1
+	stats=$(cat "$fxs/stats" 2>/dev/null) || return 1
+	# Match complete fields, even if the driver changes their order.
+	stats=$(printf '%s\n' "$stats" | tr '\n' ' ')
+	for key in chip=PEF31001 state=standby hw_state=0x02 hook=0 hook_events=0 \
+			ring=0 tone=off auto_mode=1 loopback=0 faults=0; do
+		case " $stats " in
+			*" $key "*) ;;
+			*) return 1 ;;
+		esac
+	done
+	[ "$(cat "$fxs/hook")" = 0 ] && [ "$(cat "$fxs/ring")" = 0 ]
+}
+
+restore_idle_feed() {
+	local fxs=/sys/class/fxs/fxs0 remaining=180 stable=0
+	while [ "$remaining" -gt 0 ]; do
+		sleep 1
+		remaining=$((remaining - 1))
+		[ -r "$fxs/stats" ] || continue
+		case "$(cat "$fxs/stats")" in
+			"chip=PEF31001 "*) ;;
+			*) return 0 ;;
+		esac
+		if ! idle_pef; then
+			stable=0
+			continue
+		fi
+		stable=$((stable + 1))
+		[ "$stable" -ge 4 ] || continue
+		voice_enabled && idle_pef || return 0
+		# Same writes as LuCI Stop Ring / Tone. ring=0 lets the driver
+		# choose standby or active under its lock based on the hook flag.
+		if printf 'off\n' > "$fxs/tone" && idle_pef && printf '0\n' > "$fxs/ring"; then
+			logger -t tyvoice-bootfix 'PEF31001 idle feed refresh requested'
+		else
+			logger -t tyvoice-bootfix 'PEF31001 refresh skipped or failed'
+		fi
+		return 0
+	done
+}
+
+boot() {
+	voice_enabled || return 0
+	( restore_idle_feed ) </dev/null >/dev/null 2>&1 &
+}

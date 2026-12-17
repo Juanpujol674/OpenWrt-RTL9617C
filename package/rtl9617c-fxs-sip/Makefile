@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rtl9617c-fxs-sip
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_BUILD_DEPENDS:=golang/host
 PKG_BUILD_PARALLEL:=1
 PKG_FLAGS:=nonshared
@@ -50,6 +50,7 @@ define Package/rtl9617c-fxs-sip/install
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d $(1)/www/luci-static/resources/view
 	$(INSTALL_CONF) ./files/tyvoice.config $(1)/etc/config/tyvoice
 	$(INSTALL_BIN) ./files/tyvoice.init $(1)/etc/init.d/tyvoice
+	$(INSTALL_BIN) ./files/tyvoice-bootfix $(1)/etc/init.d/tyvoice-bootfix
 	$(INSTALL_DATA) ./files/menu.json $(1)/usr/share/luci/menu.d/tyvoice.json
 	$(INSTALL_DATA) ./files/acl.json $(1)/usr/share/rpcd/acl.d/tyvoice.json
 	$(INSTALL_DATA) ./files/tyvoice.js $(1)/www/luci-static/resources/view/tyvoice.js
