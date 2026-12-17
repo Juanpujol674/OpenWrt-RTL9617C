@@ -1,5 +1,0 @@
-#!/bin/sh
-# Runs before LuCI is started on first boot after a sysupgrade.
-chmod 600 /etc/config/tyvoice || exit 1
-/usr/libexec/tyvoice/tyvoice migrate || exit 1
-exit 0

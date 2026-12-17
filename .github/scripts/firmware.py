@@ -12,7 +12,6 @@ IMAGE = Path("target/linux/rtl9617c/image/Makefile")
 UI = Path("etc/nikki/run/ui/zashboard")
 # Board DTS enables &usb3 on these families. PT1500 and TYFCA1 have no port.
 USB = ("youhua_pt1570_", "tianyi_tyfza1_")
-SIP = "rtl9617c-fxs-sip"
 DISK = "luci-app-mini-diskmanager"
 USB_PACKAGES = (
     DISK, "usbutils", "kmod-usb-net", "kmod-usb-net-rndis",
@@ -27,34 +26,20 @@ def require(ok, message):
         raise SystemExit(f"::error::{message}")
 
 
-def fxs_boards():
-    # Follow each upstream Device definition, not the model name or an LED.
-    devices = re.findall(r"^define Device/([\w-]+)\s*\n(.*?)^endef", IMAGE.read_text(), re.M | re.S)
-    return {name for name, body in devices if "$(RTL9617C_FXS_PACKAGES)" in body}
-
-
 def configure():
     profile = os.environ["PROFILE"]
     boards = re.findall(r"^TARGET_DEVICES\s*\+=\s*([\w-]+)", IMAGE.read_text(), re.M)
     usb = [b for b in boards if b.startswith(USB) and profile in ("all", b)]
     require(profile == "all" or profile in boards, f"Unknown profile {profile}")
     # Build modules once. Only the named devices request installation in rootfs.
-    fxs = fxs_boards()
-    sip = [b for b in boards if b in fxs and profile in ("all", b)]
-    keys = {"CONFIG_PACKAGE_" + p for p in (*USB_PACKAGES, SIP)}
+    keys = {"CONFIG_PACKAGE_" + p for p in USB_PACKAGES}
     lines = [s for s in CONFIG.read_text().splitlines()
              if re.split(r"[ =]", s.removeprefix("# "), maxsplit=1)[0] not in keys
              and not s.startswith(PREFIX)]
     if usb:
-        lines.extend("CONFIG_PACKAGE_" + pkg + "=m" for pkg in USB_PACKAGES)
-    if sip:
-        lines.append("CONFIG_PACKAGE_" + SIP + "=m")
-    for b in boards:
-        packages = list(USB_PACKAGES) if b in usb else []
-        if b in sip:
-            packages.append(SIP)
-        if packages:
-            lines.append(f'{PREFIX}{b}="{" ".join(packages)}"')
+        lines.extend(k + "=m" for k in sorted(keys))
+        extra = " ".join(USB_PACKAGES)
+        lines.extend(f'{PREFIX}{b}="{extra}"' for b in usb)
     CONFIG.write_text("\n".join(lines) + "\n")
 
 
@@ -64,15 +49,10 @@ def check():
     require(os.environ["PROFILE"] == "all" or selected == [os.environ["PROFILE"]], "Wrong profile")
     require(selected and "CONFIG_TARGET_PER_DEVICE_ROOTFS=y" in text, "Missing per-device rootfs")
     cfg = dict(line.split("=", 1) for line in text.splitlines() if line.startswith("CONFIG_") and "=" in line)
-    fxs = fxs_boards()
     for b in selected:
         packages = cfg.get(PREFIX + b, "").strip('"').split()
         expected = set(USB_PACKAGES) if b.startswith(USB) else set()
-        if b in fxs:
-            expected.add(SIP)
-        require(set(packages) == expected, f"{b}: unexpected device packages {packages}")
-    require(cfg.get("CONFIG_PACKAGE_" + SIP, "n") == ("m" if fxs.intersection(selected) else "n"),
-            "Unexpected SIP package selection")
+        require(set(packages) == expected, f"{b}: unexpected USB packages {packages}")
     for pkg in USB_PACKAGES:
         value = cfg.get("CONFIG_PACKAGE_" + pkg)
         if any(b.startswith(USB) for b in selected):
@@ -107,7 +87,6 @@ def report():
     roots = [p for p in Path("build_dir").glob("target-*/linux-*/target-dir-*") if p.is_dir()]
     require(roots, "No per-device root filesystems found")
     disks = set()
-    sip = set()
     for root in roots:
         menu = root / "usr/share/luci/menu.d"
         for app in ("wolultra", "tailscale"):
@@ -115,15 +94,7 @@ def report():
         for f in ("etc/config/wolultra", "etc/config/tailscale", "etc/init.d/tailscale",
                   "usr/sbin/tailscaled", UI / "index.html"):
             require((root / f).is_file(), f"{root}: missing {f}")
-        installed = (root / "usr/libexec/tyvoice/tyvoice").is_file()
-        sip.add(installed)
-        for f in ("etc/config/tyvoice", "usr/libexec/rpcd/tyvoice", "etc/init.d/tyvoice", "etc/init.d/tyvoice-bootfix", "usr/libexec/tyvoice/run.sh",
-                  "usr/libexec/tyvoice/dhcp.sh", "usr/share/luci/menu.d/tyvoice.json",
-                  "usr/share/rpcd/acl.d/tyvoice.json", "www/luci-static/resources/view/tyvoice.js"):
-            require((root / f).is_file() == installed, f"{root}: incomplete SIP package ({f})")
         disks.add((menu / f"{DISK}.json").is_file())
-    fxs = fxs_boards()
-    require(sip == {b in fxs for b in boards}, "Unexpected SIP coverage")
     require(disks == {b.startswith(USB) for b in boards}, "Unexpected disk manager coverage")
     # OpenWrt writes the manifest from TARGET_DIR_ORIG, before device extras.
     manifests = list(Path("bin/targets/rtl9617c/generic").glob("*.manifest"))
@@ -136,7 +107,7 @@ def report():
                 packages[name] = version
     for p in ("luci-app-wolultra", "luci-app-tailscale", "tailscale", "etherwake"):
         require(p in packages, f"Missing package {p}")
-    for p in ("luci-app-homeproxy", "luci-app-squishybird", SIP, *USB_PACKAGES):
+    for p in ("luci-app-homeproxy", "luci-app-squishybird", *USB_PACKAGES):
         require(p not in packages, f"Unexpected common package {p}")
     apps = sorted(p for p in packages if p.startswith(("luci-app-", "luci-theme-")))
     kernel = re.match(r"\d+\.\d+(?:\.\d+)?", packages.get("kernel", ""))
@@ -173,9 +144,6 @@ def report():
         print("仅适用于带无线的机型：" + "、".join(wifi))
     print(f"\n内核版本：{version}  ")
     print("插件列表：" + " ".join(apps) + "  ")
-    if True in sip:
-        print("实验性 RJ11 SIP（V0.2，默认关闭，深圳电信预设及自定义 SIP/UDP）：" +
-              "、".join(b for b in boards if b in fxs) + "  ")
     if True in disks:
         print(f"USB 机型另含 {DISK} 和 USB 5G 通信壳驱动：" +
               "、".join(b for b in boards if b.startswith(USB)) + "  ")
