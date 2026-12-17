@@ -5,16 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/emiago/diago"
 	"io"
-	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/emiago/diago"
 )
 
 const sys = "/sys/class/fxs/fxs0/"
@@ -201,60 +200,6 @@ func (g *gateway) handleLine(ctx context.Context, local bool) {
 	}
 }
 
-// Test provider DNS separately from SIP. Never use the home network resolver.
-func getSetting(key string) string {
-	b, err := exec.Command("/sbin/uci", "-q", "get", "tyvoice.main."+key).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSuffix(string(b), "\n")
-}
-
-func checkVoiceNetwork(ctx context.Context, g *gateway, ip string, cancel context.CancelFunc) {
-	failures := 0
-	resolver := &net.Resolver{PreferGo: true, Dial: func(c context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(c, network, "192.168.200.1:53")
-	}}
-	tick := time.NewTicker(25 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			c, cancel := context.WithTimeout(ctx, 4*time.Second)
-			addrs, err := resolver.LookupIP(c, "ip4", "bac01.sz.gd.ctcims.cn.")
-			cancel()
-			if ctx.Err() != nil {
-				return
-			}
-			if err != nil || len(addrs) == 0 {
-				status("DNS_CHECK_FAILED")
-				failures++
-			} else {
-				status("DNS_CHECK_OK")
-				failures = 0
-			}
-			if managed && !g.busy.Load() {
-				iface, err := net.InterfaceByName("pon0.46")
-				found := false
-				if err == nil {
-					addrs, _ := iface.Addrs()
-					for _, a := range addrs {
-						x, _, _ := net.ParseCIDR(a.String())
-						if x.String() == ip {
-							found = true
-						}
-					}
-				}
-				if !found || failures >= 3 {
-					cancel()
-					return
-				}
-			}
-		}
-	}
-}
 func run(ctx context.Context) error {
 	if read("auto_mode") != "1" || read("hook") != "0" || read("loopback") != "0" {
 		return errors.New("CHECK_HOOK_OR_MODE")
@@ -279,48 +224,37 @@ func run(ctx context.Context) error {
 		g.handleLine(ctx, true)
 		return nil
 	}
-	if len(os.Args) != 3 || (!managed && os.Args[1] != "ims") {
+	if len(os.Args) != 2 || (!managed && os.Args[1] != "ims") {
 		return errors.New("INVALID_MODE")
 	}
-	proxy := os.Args[2]
-	if proxy != "116.31.226.17" && proxy != "116.31.226.1" {
-		return errors.New("UNKNOWN_PROXY")
-	}
+	p := shenzhen()
 	var acc account
 	if managed {
-		if getSetting("enabled") != "1" {
-			return errors.New("STOPPED")
-		}
-		acc, err = lineAccount(getSetting("number"), getSetting("password"))
+		p, acc, err = serviceAccount()
 		if err != nil {
 			return err
 		}
-	} else if json.NewDecoder(io.LimitReader(os.Stdin, 2048)).Decode(&acc) != nil || !acc.valid() {
+	} else if json.NewDecoder(io.LimitReader(os.Stdin, 2048)).Decode(&acc) != nil ||
+		!userRE.MatchString(acc.Number) || !validAuth(acc.Auth) || !validPassword(acc.Password) {
 		return errors.New("INVALID_FIELDS")
 	}
-	iface, err := net.InterfaceByName("pon0.46")
+	ip, err := voiceIP()
 	if err != nil {
-		return errors.New("NO_VLAN")
+		return err
 	}
-	addrs, _ := iface.Addrs()
-	ip := ""
-	for _, a := range addrs {
-		x, _, _ := net.ParseCIDR(a.String())
-		if x.To4() != nil {
-			ip = x.String()
-		}
+	proxy, peers, err := p.resolve(ctx)
+	if err != nil {
+		return err
 	}
-	if ip == "" {
-		return errors.New("NO_IPV4")
+	if err = permitSIP(p.LocalPort, peers); err != nil {
+		return err
 	}
-	if _, err := net.InterfaceByName("br-lan"); err == nil {
-		return errors.New("NETWORK_NOT_ISOLATED")
-	}
+	status("NETWORK_READY")
 	var target atomic.Pointer[gateway]
 	// Keep the SIP socket open until our own Contact has been removed.
 	sipCtx, stopSIP := context.WithCancel(context.Background())
 	defer stopSIP()
-	g, err := newGateway(sipCtx, acc, ip, 5060, proxy+":5060", func(d *diago.DialogServerSession) {
+	g, err := newGateway(sipCtx, p, acc, ip, p.LocalPort, p.destination(proxy), peers, func(d *diago.DialogServerSession) {
 		if h := target.Load(); h != nil {
 			h.incoming(ctx, d)
 		} else {
@@ -332,18 +266,6 @@ func run(ctx context.Context) error {
 	}
 	defer g.ua.Close()
 	target.Store(g)
-	if proxy == "116.31.226.17" {
-		status("PROXY_A")
-	} else {
-		status("PROXY_B")
-	}
-	if acc.Auth == acc.Number+"@"+domain {
-		status("AUTH_FULL")
-	} else if strings.Contains(acc.Auth, "@") {
-		status("AUTH_OTHER_DOMAIN_ID")
-	} else {
-		status("AUTH_PLAIN")
-	}
 	status("REGISTERING")
 	if err = g.register(ctx); err != nil {
 		return errors.New(code(err))
@@ -352,7 +274,7 @@ func run(ctx context.Context) error {
 	status("REGISTERED")
 	c, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go checkVoiceNetwork(c, g, ip, cancel)
+	go checkVoiceNetwork(c, g, ip, proxy, cancel)
 	refreshDone := make(chan struct{})
 	go func() {
 		defer close(refreshDone)
@@ -371,14 +293,17 @@ func run(ctx context.Context) error {
 }
 func main() {
 	quiet()
-	managed = len(os.Args) == 3 && os.Args[1] == "service"
+	if handleHelper() {
+		return
+	}
+	managed = len(os.Args) == 2 && os.Args[1] == "service"
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt, syscall.SIGHUP)
 	defer cancel()
 	if err := run(ctx); err != nil {
 		fmt.Println(err)
 		setState(err.Error())
 		switch err.Error() {
-		case "RECONNECTING", "NO_IPV4", "NO_VLAN", "TIMEOUT", "TRANSPORT_ERROR":
+		case "RECONNECTING", "NO_IPV4", "NO_VLAN", "NO_DNS", "UNCONFIRMED_PROXY", "TIMEOUT", "TRANSPORT_ERROR":
 			os.Exit(75)
 		}
 		os.Exit(1)

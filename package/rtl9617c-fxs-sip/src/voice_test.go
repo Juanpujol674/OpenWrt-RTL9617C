@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"github.com/emiago/diago"
-	"github.com/zaf/g711"
 	"math"
 	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/emiago/diago"
+	"github.com/zaf/g711"
 )
 
 func TestKeys(t *testing.T) {
@@ -54,6 +55,18 @@ func localPort(t *testing.T) int {
 	return a.LocalAddr().(*net.UDPAddr).Port
 }
 func TestRegister(t *testing.T) {
+	preset := shenzhen()
+	preset.Number = "+8675500000000"
+	preset.Auth = preset.Number + "@" + szDomain
+	t.Run("Shenzhen", func(t *testing.T) { testRegistration(t, preset, szDomain) })
+	custom, err := parseProfile(customSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("SeparateRegistrar", func(t *testing.T) { testRegistration(t, custom, "registrar.example.org:5070") })
+}
+
+func testRegistration(t *testing.T, p profile, uri string) {
 	quiet()
 	c, stop := context.WithTimeout(context.Background(), 6*time.Second)
 	defer stop()
@@ -62,8 +75,8 @@ func TestRegister(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer mock.Close()
-	a := account{"+8675500000000", "+8675500000000@gd.ctcims.cn", "local-fake"}
-	g, e := newGateway(c, a, "127.0.0.1", localPort(t), mock.LocalAddr().String(), func(*diago.DialogServerSession) {})
+	a := account{p.Number, p.Auth, "local-fake"}
+	g, e := newGateway(c, p, a, "127.0.0.1", localPort(t), mock.LocalAddr().String(), nil, func(*diago.DialogServerSession) {})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -87,15 +100,19 @@ func TestRegister(t *testing.T) {
 				}
 				return ""
 			}
-			if !strings.HasPrefix(req, "REGISTER sip:"+domain+" SIP/2.0") || !strings.Contains(hdr("To"), a.Number+"@"+domain) || !strings.Contains(hdr("From"), a.Number+"@"+domain) || !strings.Contains(hdr("Contact"), a.Number+"@127.0.0.1") || strings.Contains(req, a.Password) {
+			if !strings.HasPrefix(req, "REGISTER sip:"+uri+" SIP/2.0") || !strings.Contains(hdr("To"), a.Number+"@"+p.Domain) || !strings.Contains(hdr("From"), a.Number+"@"+p.Domain) || !strings.Contains(hdr("Contact"), a.Number+"@127.0.0.1") || strings.Contains(req, a.Password) {
 				results <- fmt.Errorf("registration identity error")
+				return
+			}
+			if i < 2 && hdr("Expires") != fmt.Sprintf("Expires: %d", p.Expiry) {
+				results <- fmt.Errorf("wrong expiry")
 				return
 			}
 			status := "200 OK"
 			extra := ""
 			if i == 0 {
 				status = "401 Unauthorized"
-				extra = "WWW-Authenticate: Digest realm=\"gd.ctcims.cn\", nonce=\"abc\", algorithm=MD5, qop=\"auth\"\r\n"
+				extra = "WWW-Authenticate: Digest realm=\"" + p.Domain + "\", nonce=\"abc\", algorithm=MD5, qop=\"auth\"\r\n"
 			} else if i == 1 && !strings.Contains(hdr("Authorization"), a.Auth) {
 				results <- fmt.Errorf("digest missing")
 				return
@@ -123,12 +140,21 @@ func TestRegister(t *testing.T) {
 	}
 }
 func TestCall(t *testing.T) {
+	t.Run("ShenzhenALaw", func(t *testing.T) { testCall(t, shenzhen(), 8) })
+	custom, err := parseProfile(customSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("CustomULaw", func(t *testing.T) { testCall(t, custom, 0) })
+}
+
+func testCall(t *testing.T, p profile, payload uint8) {
 	quiet()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	callee := localPort(t)
 	signal := make(chan error, 1)
-	b, e := newGateway(ctx, account{Number: "12345"}, "127.0.0.1", callee, "", func(d *diago.DialogServerSession) {
+	b, e := newGateway(ctx, p, account{Number: "12345"}, "127.0.0.1", callee, "", nil, func(d *diago.DialogServerSession) {
 		d.Trying()
 		d.Ringing()
 		m, e := d.Answer(diago.AnswerOptions{})
@@ -156,7 +182,7 @@ func TestCall(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer b.ua.Close()
-	a, e := newGateway(ctx, account{Number: "67890"}, "127.0.0.1", localPort(t), fmt.Sprintf("127.0.0.1:%d", callee), func(*diago.DialogServerSession) {})
+	a, e := newGateway(ctx, p, account{Number: "67890"}, "127.0.0.1", localPort(t), fmt.Sprintf("127.0.0.1:%d", callee), nil, func(*diago.DialogServerSession) {})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -170,10 +196,14 @@ func TestCall(t *testing.T) {
 	var prop diago.MediaProps
 	r, _ := m.AudioReader(diago.WithAudioReaderMediaProps(&prop))
 	w, _ := m.AudioWriter()
-	if prop.Codec.PayloadType != 8 {
+	if prop.Codec.PayloadType != payload {
 		t.Fatal(prop.Codec)
 	}
-	data := g711.EncodeAlaw(bytes.Repeat([]byte{11, 22}, 160))
+	encode := g711.EncodeAlaw
+	if payload == 0 {
+		encode = g711.EncodeUlaw
+	}
+	data := encode(bytes.Repeat([]byte{11, 22}, 160))
 	if _, e = w.Write(data); e != nil {
 		t.Fatal(e)
 	}
@@ -191,16 +221,4 @@ func TestCall(t *testing.T) {
 		t.Fatal(n, e)
 	}
 	hang(d)
-}
-
-func TestLineAccount(t *testing.T) {
-	a, err := lineAccount("075500000000", "00123456")
-	if err != nil || a.Number != "+8675500000000" || a.Auth != a.Number+"@"+domain || a.Password != "00123456" {
-		t.Fatal("bad identity")
-	}
-	for _, x := range [][2]string{{"07550000000", "00123456"}, {"075500000000", "1234567"}, {"075500000000", "0123456\n"}, {"075500000000", "abcdef12"}} {
-		if _, err := lineAccount(x[0], x[1]); err == nil {
-			t.Error("invalid input accepted")
-		}
-	}
 }

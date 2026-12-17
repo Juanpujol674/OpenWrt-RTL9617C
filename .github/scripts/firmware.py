@@ -117,7 +117,7 @@ def report():
             require((root / f).is_file(), f"{root}: missing {f}")
         installed = (root / "usr/libexec/tyvoice/tyvoice").is_file()
         sip.add(installed)
-        for f in ("etc/config/tyvoice", "etc/init.d/tyvoice", "usr/libexec/tyvoice/run.sh",
+        for f in ("etc/config/tyvoice", "usr/libexec/rpcd/tyvoice", "etc/init.d/tyvoice", "etc/init.d/tyvoice-bootfix", "usr/libexec/tyvoice/run.sh",
                   "usr/libexec/tyvoice/dhcp.sh", "usr/share/luci/menu.d/tyvoice.json",
                   "usr/share/rpcd/acl.d/tyvoice.json", "www/luci-static/resources/view/tyvoice.js"):
             require((root / f).is_file() == installed, f"{root}: incomplete SIP package ({f})")
@@ -174,7 +174,7 @@ def report():
     print(f"\n内核版本：{version}  ")
     print("插件列表：" + " ".join(apps) + "  ")
     if True in sip:
-        print("实验性 RJ11 SIP（默认关闭，仅适配深圳电信指定线路）：" +
+        print("实验性 RJ11 SIP（V0.2，默认关闭，深圳电信预设及自定义 SIP/UDP）：" +
               "、".join(b for b in boards if b in fxs) + "  ")
     if True in disks:
         print(f"USB 机型另含 {DISK} 和 USB 5G 通信壳驱动：" +
